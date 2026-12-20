@@ -395,7 +395,7 @@ final class ContentRenderer: Navigator {
         try await reader.setPreferences(preferences)
         eventHub.yield(.preferencesChanged(preferences))
 
-        guard let layout = reflowLayout else {
+        guard lastRenderContext != nil, let layout = reflowLayout else {
             eventHub.yield(.readingModeChanged(effectiveReadingMode(preferences: preferences)))
             return
         }
@@ -442,7 +442,7 @@ final class ContentRenderer: Navigator {
         eventHub.yield(.accessibilityChanged(settings))
 
         let prefs = await reader.currentPreferences()
-        guard let layout = reflowLayout else {
+        guard lastRenderContext != nil, let layout = reflowLayout else {
             eventHub.yield(.readingModeChanged(effectiveReadingMode(preferences: prefs)))
             return
         }

@@ -545,6 +545,10 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
 
       const isPaginated = () => window.__bookkitReadingMode === 'paginated';
       const isFixedLayout = () => window.__bookkitPublicationLayout === 'fixed';
+      // Rendering settings and font events can arrive on the empty bootstrap
+      // document. Never size a column or publish page counts for that document.
+      const canLayout = () => window.innerWidth > 1 && window.innerHeight > 1
+        && document.getElementById('bookkit-style') !== null;
       const clamp = value => Math.max(0, Math.min(1, value));
 
       const pageWidth = () => Math.max(window.innerWidth || 1, 1);
@@ -593,7 +597,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       window.BookKitNativeApplyReadingMode = () => {
         const root = document.documentElement;
         const body = document.body;
-        if (!root || !body) return;
+        if (!root || !body || !canLayout()) return;
         window.BookKitNativeApplyPageZoom();
         root.style.setProperty('--bookkit-viewport-width', String(Math.max(window.innerWidth, 1)) + 'px');
         root.style.setProperty('--bookkit-viewport-height', String(Math.max(window.innerHeight, 1)) + 'px');
@@ -742,6 +746,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       let lastReportedProgression = -1;
       let lastReportedAnchor = null;
       window.BookKitNativeReportPosition = (force = false, requestedProgression = null) => {
+        if (!canLayout()) return;
         window.BookKitNativeAlignPage();
         const progression = requestedProgression === null || isPaginated()
           ? computeProgression()
@@ -792,6 +797,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       };
 
       window.BookKitNativeMeasurePages = (restoreProgression = null) => {
+        if (!canLayout()) return;
         let pageCount = 1;
         let dimension = 0;
         if (isFixedLayout()) {
