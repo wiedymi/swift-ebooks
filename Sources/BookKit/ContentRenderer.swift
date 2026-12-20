@@ -167,8 +167,8 @@ final class ContentRenderer: Navigator {
         )
     }
 
-    func nextPage() async throws { try await turnPage(forward: true) }
-    func previousPage() async throws { try await turnPage(forward: false) }
+    func nextPage(visiblePages: [Int] = []) async throws { try await turnPage(forward: true, visiblePages: visiblePages) }
+    func previousPage(visiblePages: [Int] = []) async throws { try await turnPage(forward: false, visiblePages: visiblePages) }
 
     func cancelPageTurn() async {
         pageTurnTask?.cancel()
@@ -176,7 +176,7 @@ final class ContentRenderer: Navigator {
         _ = try? await pageTurnTask?.value
     }
 
-    private func turnPage(forward: Bool) async throws {
+    private func turnPage(forward: Bool, visiblePages: [Int]) async throws {
         // Coalesce input while a page is being captured and committed. The visual
         // animation does not hold this task, so another turn can interrupt it.
         if let pageTurnTask {
@@ -187,8 +187,15 @@ final class ContentRenderer: Navigator {
             guard let self else { return }
             try Task.checkCancellation()
             let before = await currentPosition()
-            let target = forward ? nextPageTarget(from: before) : previousPageTarget(from: before)
-            guard target != before else { return }
+            // Turn from the edge in reading order, even for right-to-left spreads.
+            var edge = before
+            if fixedPageAdapter != nil, visiblePages.contains(before.spineIndex),
+               let index = forward ? visiblePages.max() : visiblePages.min(),
+               book.readingOrder.indices.contains(index) {
+                edge.spineIndex = index
+            }
+            let target = forward ? nextPageTarget(from: edge) : previousPageTarget(from: edge)
+            guard target != edge else { return }
             let preferences = await reader.currentPreferences()
             let transition: PageTransition = effectiveReadingMode(preferences: preferences) == .paginated
                 && !accessibilitySettings.prefersReducedMotion ? preferences.pageTransition : .none
@@ -606,11 +613,12 @@ final class ContentRenderer: Navigator {
 
             let chapterIndex = min(max(index, 0), book.readingOrder.count - 1)
             currentChapterIndex = chapterIndex
-            let chapter = chapterForRendering(at: chapterIndex)
+            let chapter = book.readingOrder[chapterIndex]
 
             try await reader.go(to: Position(spineIndex: chapterIndex, progression: 0))
             try await layout.render(
                 chapter: chapter,
+                assets: book.assets,
                 spineIndex: chapterIndex,
                 baseCSS: baseCSS,
                 viewport: viewport,
@@ -940,55 +948,5 @@ final class ContentRenderer: Navigator {
         }
 
         return parts.joined(separator: "/")
-    }
-
-    private func chapterForRendering(at index: Int) -> Chapter {
-        var chapter = book.readingOrder[index]
-        chapter.content = inlineAssetReferences(in: chapter.content)
-        return chapter
-    }
-
-    private func inlineAssetReferences(in html: String) -> String {
-        guard !book.assets.isEmpty else {
-            return html
-        }
-
-        let pattern = "(?i)(src|href)\\s*=\\s*(\"bookkit://asset/([^\"]+)\"|'bookkit://asset/([^']+)')"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
-            return html
-        }
-
-        var output = html
-        let matches = regex.matches(in: output, options: [], range: NSRange(output.startIndex..<output.endIndex, in: output))
-        for match in matches.reversed() {
-            guard let fullRange = Range(match.range(at: 0), in: output),
-                  let attrRange = Range(match.range(at: 1), in: output)
-            else {
-                continue
-            }
-
-            let attribute = String(output[attrRange])
-            let quotedWithDouble = match.range(at: 3).location != NSNotFound
-            let valueRange = quotedWithDouble ? Range(match.range(at: 3), in: output) : Range(match.range(at: 4), in: output)
-            guard let valueRange else {
-                continue
-            }
-
-            let rawID = String(output[valueRange])
-            let decodedID = rawID.removingPercentEncoding ?? rawID
-            guard let asset = book.assets.last(where: { $0.id == decodedID && $0.data?.isEmpty == false }),
-                  let data = asset.data else {
-                continue
-            }
-
-            let mediaType = asset.mediaType.isEmpty ? "application/octet-stream" : asset.mediaType
-            let dataURL = "data:\(mediaType);base64,\(data.base64EncodedString())"
-            let quote = quotedWithDouble ? "\"" : "'"
-            let imageID = mediaType.lowercased().hasPrefix("image/")
-                ? " data-bookkit-image=\(quote)\(Data(asset.id.utf8).base64EncodedString())\(quote)" : ""
-            output.replaceSubrange(fullRange, with: "\(attribute)=\(quote)\(dataURL)\(quote)\(imageID)")
-        }
-
-        return output
     }
 }

@@ -52,6 +52,9 @@ final class PageTurnSurface: MTKView, MTKViewDelegate {
     }
 
     func animate(from: CGImage, to: CGImage, transition: PageTransition, forward: Bool) {
+        #if os(iOS)
+        preferredFramesPerSecond = window?.windowScene?.screen.maximumFramesPerSecond ?? 60
+        #endif
         frameState = .turning(PageTurnAnimation(from: from, to: to, transition: transition, forward: forward))
         isHidden = false
         isPaused = false

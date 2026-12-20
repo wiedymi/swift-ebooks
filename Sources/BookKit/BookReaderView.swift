@@ -171,9 +171,13 @@ public struct BookReaderView: View {
         #if canImport(WebKit)
         if let bridge = reader.reflowBridge {
             GeometryReader { geometry in
+                #if os(iOS) && compiler(>=6.4)
+                let margin = geometry.bookFoldMargin
+                #endif
                 let content = pageSwipe(
                     ReflowBookView(bridge: bridge, selectionMenu: selectionMenu,
-                        allowsPageZoom: textMagnificationRange == nil || reader.book.presentation.layout != .reflowable)
+                        allowsPageZoom: textMagnificationRange == nil || reader.book.presentation.layout != .reflowable,
+                        pagingReader: usesNativePaging ? reader : nil)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .task(id: textMagnificationRange == nil || reader.book.presentation.layout != .reflowable) {
                             do {
@@ -184,6 +188,13 @@ public struct BookReaderView: View {
                         .task(id: geometry.size) {
                             reader.updateViewport(size: geometry.size)
                         }
+                        #if os(iOS) && compiler(>=6.4)
+                        .task(id: margin) {
+                            do { try await bridge.setFoldMargin(margin) }
+                            catch is CancellationError { }
+                            catch { reader.report(error) }
+                        }
+                        #endif
                 )
                 #if !os(tvOS)
                 if let range = textMagnificationRange, reader.book.presentation.layout == .reflowable {
@@ -220,6 +231,7 @@ public struct BookReaderView: View {
                 overlay: fixedOverlay
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         ))
     }
 
@@ -290,7 +302,7 @@ public struct BookReaderView: View {
         #if os(tvOS)
         content
         #else
-        content.simultaneousGesture(pageSwipeGesture, including: allowsPageSwipe ? .all : .subviews)
+        content.simultaneousGesture(pageSwipeGesture, including: allowsPageSwipe && !usesNativePaging ? .all : .subviews)
         #endif
     }
 
@@ -340,6 +352,17 @@ public struct BookReaderView: View {
         }
     }
 
+    private var usesNativePaging: Bool {
+        #if os(iOS)
+        allowsPageSwipe && reader.presentationEngine == .reflow
+            && reader.preferences.readingMode == .paginated && reader.preferences.pageTransition == .slide
+            && reader.book.presentation.readingProgression != .rightToLeft
+            && !systemAccessibility.prefersReducedMotion && !systemAccessibility.isVoiceOverEnabled
+        #else
+        false
+        #endif
+    }
+
     private var allowsPageSwipe: Bool {
         guard reader.selection == nil, !reader.accessibility.isVoiceOverEnabled else { return false }
         switch pageTurnGesture {
@@ -377,6 +400,20 @@ public struct BookReaderView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension GeometryProxy {
+    /// Only reserve a gutter if the reader actually spans the two panels.
+    var bookFoldMargin: CGFloat {
+        #if os(iOS) && compiler(>=6.4)
+        if #available(iOS 27.1, *),
+           let fold = reservedRegions(kind: .division, options: .includeInactive).first?.frame,
+           fold.height > fold.width, abs(fold.midX - size.width / 2) < 1 {
+            return fold.width / 2
+        }
+        #endif
+        return 0
     }
 }
 

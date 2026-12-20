@@ -10,9 +10,16 @@ import CoreImage
 final class ReflowPageTurnRuntime {
     weak var surface: PageTurnSurface?
     private var requestID: UUID?
+    #if os(iOS)
+    private var slide: PageSlide?
+    #endif
 
     func cancel() {
         requestID = nil
+        #if os(iOS)
+        slide?.cancel()
+        slide = nil
+        #endif
         surface?.clear()
     }
 
@@ -27,6 +34,26 @@ final class ReflowPageTurnRuntime {
         let id = UUID()
         requestID = id
         let size = webView.bounds.size
+        #if os(iOS)
+        if transition == .slide, let page = PageSlide(webView) {
+            slide = page
+            do {
+                try await operation()
+                try Task.checkCancellation()
+            } catch {
+                if requestID == id { cancel() }
+                throw error
+            }
+            guard requestID == id, webView.window != nil, webView.bounds.size == size else {
+                if requestID == id { cancel() }
+                return
+            }
+            page.animate(forward: forward) { [weak self] in
+                if self?.requestID == id { self?.slide = nil }
+            }
+            return
+        }
+        #endif
         let before = await PageSnapshot.capture(webView)
         if Task.isCancelled { if requestID == id { cancel() }; throw CancellationError() }
         guard requestID == id else { return }

@@ -23,6 +23,7 @@ extension BookReader {
                 return [.search, .speech]
             #endif
         case .bitmapFixed:
+            if book.format == .cbz { return [.pageOverlays] }
             return [.search, .speech, .pageOverlays]
         case .audio:
             return []

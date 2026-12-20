@@ -22,6 +22,9 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
     private static let handlerName = "bookkitBridge"
 
     let pageTurn = ReflowPageTurnRuntime()
+    #if os(iOS)
+    private(set) var readingMode: ReadingMode = .paginated
+    #endif
     public let webView: WKWebView
     public var events: AsyncStream<ReflowBridgeEvent> {
         eventHub.stream()
@@ -139,13 +142,17 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
     func cancelPageTurn() { pageTurn.cancel() }
 
     public func setContent(html: String, css: String, viewport: Viewport) async throws {
+        try await setContent(html: html, css: css, viewport: viewport, assets: [])
+    }
+
+    func setContent(html: String, css: String, viewport: Viewport, assets: [Asset]) async throws {
         try await applyNetworkPolicy()
-        let safeHTML = SanitizeContent.run(html, allowsNetwork: allowsNetwork)
+        let markup = SanitizeContent.run(html, allowsNetwork: allowsNetwork)
+        let safeHTML = try await ReflowAssets.inline(in: markup, assets: assets)
+        try Task.checkCancellation()
         let safeCSS = SanitizeContent.css(css, allowsNetwork: allowsNetwork)
         let js = """
         (() => {
-          const html = \(Self.jsString(safeHTML));
-          const css = \(Self.jsString(safeCSS));
           const context = { viewport: { width: \(viewport.width), height: \(viewport.height) } };
           if (window.BookKitNativeEmitHook) window.BookKitNativeEmitHook('contentWillChange', context);
           if (!document.head) {
@@ -176,11 +183,14 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           if (window.BookKitNativeEmitHook) window.BookKitNativeEmitHook('contentDidChange', context);
 
           if (window.BookKitNativeEmitReady) window.BookKitNativeEmitReady();
-          if (window.BookKitNativeMeasurePages) window.BookKitNativeMeasurePages();
+          if (window.BookKitNativeMeasurePages) window.BookKitNativeMeasurePages(null);
         })();
         """
 
-        try await evaluateJavaScript(js)
+        try await waitForDocumentReady()
+        try Task.checkCancellation()
+        _ = try await webView.callAsyncJavaScript(js, arguments: ["html": safeHTML, "css": safeCSS],
+                                                  in: nil, contentWorld: .defaultClient)
     }
 
     public func goToText(_ range: ReaderTextRange) async throws -> Double? {
@@ -249,6 +259,22 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         if !allowed { try await measurePages() }
     }
 
+    #if os(iOS) && compiler(>=6.4)
+    func setFoldMargin(_ margin: CGFloat) async throws {
+        guard margin.isFinite, margin >= 0 else { return }
+        try await waitForDocumentReady()
+        try Task.checkCancellation()
+        try await evaluateJavaScript("""
+        (() => {
+          if ((window.__bookkitFoldMargin || 0) === \(margin)) return;
+          window.__bookkitFoldMargin = \(margin);
+          window.BookKitNativeApplyReadingMode();
+          window.BookKitNativeMeasurePages();
+        })();
+        """)
+    }
+    #endif
+
     public func setPageColumns(_ columns: PageColumns) async throws {
         try await evaluateJavaScript("""
         window.__bookkitPageColumns = \(Self.jsString(columns.rawValue));
@@ -256,8 +282,10 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
     }
 
     public func setReadingMode(_ mode: ReadingMode) async throws {
-        #if os(iOS) || os(tvOS) || os(visionOS)
-        // The reader handles paginated swipes. Native panning would also move the page.
+        #if os(iOS)
+        readingMode = mode
+        webView.scrollView.isScrollEnabled = mode == .scroll || webView.scrollView.isPagingEnabled
+        #elseif os(tvOS) || os(visionOS)
         webView.scrollView.isScrollEnabled = mode == .scroll
         #endif
         let js = """
@@ -475,6 +503,11 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         return json
     }
 
+    #if os(iOS)
+    private static let paginatedOverflow = "auto hidden"
+    #else
+    private static let paginatedOverflow = "hidden"
+    #endif
     private static let bootstrapScript = """
     (() => {
       if (window.__bookkitBridgeInstalled) return;
@@ -608,7 +641,8 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         root.style.setProperty('max-width', '100%', 'important');
         body.style.setProperty('box-sizing', 'border-box', 'important');
         body.style.setProperty('margin', '0', 'important');
-        const padding = '24px clamp(0px, var(--bookkit-page-margin, 24px), 20vw)';
+        const inset = isPaginated() ? window.__bookkitFoldMargin || 0 : 0;
+        const padding = `24px clamp(${inset}px, var(--bookkit-page-margin, 24px), 20vw)`;
         body.style.setProperty('padding', isFixedLayout() ? '0' : padding, 'important');
         body.style.setProperty('min-width', '0', 'important');
         body.style.setProperty('position', 'static', 'important');
@@ -641,16 +675,16 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
             page.style.top = `${Math.max(((window.innerHeight || declaredHeight) - declaredHeight * scale) / 2, 0)}px`;
           }
         } else if (isPaginated()) {
-          root.style.setProperty('overflow', 'hidden', 'important');
+          root.style.setProperty('overflow', '\(paginatedOverflow)', 'important');
           body.style.setProperty('overflow', 'visible', 'important');
           body.style.columnFill = 'auto';
           const viewport = Math.max(window.innerWidth || 1, 1);
           const style = getComputedStyle(body);
-          const fontSize = parseFloat(style.fontSize) || 20;
+          const fontSize = parseFloat(style.getPropertyValue('--bookkit-font-size')) || parseFloat(style.fontSize) || 20;
           // A column and its gap must span exactly one column's share of the viewport.
           const gap = 2 * (parseFloat(style.paddingLeft) || 0);
           body.style.columnGap = String(gap) + 'px';
-          const minimumColumn = Math.max(280, fontSize * 16);
+          const minimumColumn = Math.max(\(PageColumns.minimumWidth), fontSize * \(PageColumns.minimumEms));
           const requested = window.__bookkitPageColumns || 'single';
           const columns = requested !== 'single' && viewport >= (minimumColumn + gap) * 2 ? 2 : 1;
           body.style.columnCount = String(columns);
@@ -721,9 +755,8 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
 
       window.BookKitNativeSetReadingMode = mode => {
         const next = mode === 'paginated' ? 'paginated' : 'scroll';
-        // Changing the scroll axis resets WebKit's offset. Capture it on the
-        // old axis and restore it before the new layout reports its position.
-        const position = next === window.__bookkitReadingMode ? null : computeProgression();
+        // The new font or column count may already have changed the page count.
+        const position = lastReportedProgression >= 0 ? lastReportedProgression : computeProgression();
         window.__bookkitReadingMode = next;
         window.BookKitNativeApplyReadingMode();
         window.BookKitNativeMeasurePages(position);
@@ -745,7 +778,26 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       let lastAnnouncedAnchor = null;
       let lastReportedProgression = -1;
       let lastReportedAnchor = null;
-      window.BookKitNativeReportPosition = (force = false, requestedProgression = null) => {
+      // A DOM range follows its text through layout changes. Keep it only for this
+      // document and use chapter progress when a page contains no visible text.
+      let pageStart = null;
+      const firstVisibleText = () => {
+        if (!isPaginated() || isFixedLayout()) return null;
+        const style = getComputedStyle(document.body);
+        const x = (parseFloat(style.paddingLeft) || 0) + 2;
+        const y = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.fontSize) || 20) / 2;
+        const caret = document.caretPositionFromPoint?.(x, y);
+        const range = caret ? document.createRange() : document.caretRangeFromPoint?.(x, y);
+        if (caret) {
+          range.setStart(caret.offsetNode, caret.offset);
+          range.collapse(true);
+        }
+        if (range?.startContainer.nodeType !== Node.TEXT_NODE) return null;
+        const rect = range.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= 0 && rect.top < window.innerHeight &&
+          rect.left >= 0 && rect.left < pageWidth() ? range : null;
+      };
+      window.BookKitNativeReportPosition = (force = false, requestedProgression = null, restoredText = false) => {
         if (!canLayout()) return;
         window.BookKitNativeAlignPage();
         const progression = requestedProgression === null || isPaginated()
@@ -759,6 +811,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         }
         lastReportedProgression = progression;
         lastReportedAnchor = anchor;
+        if (!restoredText) pageStart = firstVisibleText();
         post({
           type: 'positionChanged',
           spineIndex: 0,
@@ -796,8 +849,9 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         }
       };
 
-      window.BookKitNativeMeasurePages = (restoreProgression = null) => {
+      window.BookKitNativeMeasurePages = (restoreProgression = lastReportedProgression) => {
         if (!canLayout()) return;
+        if (restoreProgression === null) pageStart = null;
         let pageCount = 1;
         let dimension = 0;
         if (isFixedLayout()) {
@@ -826,7 +880,15 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           pageCount = Math.max(1, Math.ceil(h / vh));
           dimension = h;
         }
-        if (restoreProgression !== null) window.BookKitNativeGoToProgression(restoreProgression);
+        const textRect = restoreProgression !== null && isPaginated() && !isFixedLayout() &&
+          pageStart?.startContainer.nodeType === Node.TEXT_NODE && pageStart.startContainer.isConnected
+            ? pageStart.getBoundingClientRect() : null;
+        if (textRect && textRect.height > 0) {
+          const width = pageWidth();
+          window.BookKitNativeScrollTo(Math.floor((textRect.left + window.scrollX) / width) * width, 0);
+        } else if (restoreProgression !== null) {
+          window.BookKitNativeGoToProgression(restoreProgression);
+        }
         const progress = [];
         for (let i = 0; i < pageCount; i++) {
           progress.push(pageCount === 1 ? 0 : i / (pageCount - 1));
@@ -837,7 +899,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           chapterProgressMap: { '0': progress }
         });
         post({ type: 'contentHeightChanged', value: dimension });
-        window.BookKitNativeReportPosition();
+        window.BookKitNativeReportPosition(false, null, textRect?.height > 0);
       };
 
       \(WebViewReflowBridge.textSupportScript)
@@ -850,6 +912,11 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         if (positionAnimationFrame) return;
         positionAnimationFrame = window.requestAnimationFrame(() => {
           positionAnimationFrame = 0;
+          // Never snap back to an edge or publish a partial page while UIKit is paging.
+          if (isPaginated() && !isFixedLayout()) {
+            const width = pageWidth();
+            if (Math.abs(window.scrollX - Math.round(window.scrollX / width) * width) > 0.5) return;
+          }
           window.BookKitNativeReportPosition();
         });
       };

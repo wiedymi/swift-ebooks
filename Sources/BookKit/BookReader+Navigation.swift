@@ -9,7 +9,7 @@ public extension BookReader {
             _ = try await player.nextTrack()
             try await renderer.go(to: player.currentPosition())
         } else {
-            try await renderer.nextPage()
+            try await renderer.nextPage(visiblePages: showsSpread ? visiblePageIndices : [])
         }
         await refreshState()
     }
@@ -20,7 +20,7 @@ public extension BookReader {
             _ = try await player.previousTrack()
             try await renderer.go(to: player.currentPosition())
         } else {
-            try await renderer.previousPage()
+            try await renderer.previousPage(visiblePages: showsSpread ? visiblePageIndices : [])
         }
         await refreshState()
     }

@@ -150,6 +150,12 @@ enum ResolveStyles {
           object-fit: contain;
           break-inside: avoid;
         }
+        /* A full-height inline cover leaves space for a baseline on a blank page. */
+        html[data-bookkit-layout="reflowable"] svg[height="100%"]:only-child,
+        html[data-bookkit-layout="reflowable"] img[height="100%"]:only-child {
+          display: block;
+          margin-inline: auto;
+        }
         html[data-bookkit-layout="reflowable"] body * {
           box-sizing: border-box;
           max-width: 100% !important;

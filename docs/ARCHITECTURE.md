@@ -47,17 +47,21 @@ protection status before playback where the platform supports it.
 | PDF | `PDFParser` retains the document asset; `PDFBookView` preserves internal actions and reports external links to host policy. |
 | Audio | `AudiobookTimeline` maps clip times and weighted progress; `AudiobookPlayer` owns playback, remote commands, and cleanup. |
 
-`ReflowPageTurnRuntime` owns transient snapshots for paginated next/previous
-turns. `PageTurnSurface` draws slide or paper-curl frames with Core Image and
-Metal; it does not hold navigation state or change the document layout.
+On iOS, `PageTurnWebView` lets UIKit page through left-to-right chapters
+with Slide. Only swipes out of the chapter call the reader's turn commands.
+The bridge reports full pages and retains the first visible text range during
+layout changes. It falls back to chapter progress for pages without text.
+`ReflowPageTurnRuntime` owns the old view during a tap or a chapter change.
+`PageTurnSurface` draws Page Curl and fallback transitions.
 
 The reflow bridge uses non-persistent WebKit storage and an isolated client
 script world. Publication JavaScript is disabled. Text filtering removes active
 markup; WebKit content rules block network resources in offline mode, including
 URLs decoded from HTML entities or CSS escapes.
 
-HTML asset URLs are encoded when the current chapter needs them. PDF, bitmap,
-and audio sessions do not create Base64 copies of their assets.
+`ReflowAssets` inserts local images after the markup checks. It encodes
+only the assets used by the current chapter and runs off the main actor.
+PDF, bitmap, and audio sessions do not create Base64 copies of their assets.
 
 `ImagePageStore` owns a byte-limited thumbnail cache. Prefetch accepts valid page
 indices and a radius of at most eight pages. Fixed-page link bounds use source

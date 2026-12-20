@@ -471,32 +471,39 @@ also available through `reader.lastError` and the event stream.
 `BookReaderView(reader:onCenterTap:)` turns pages from the left and right quarters
 in paginated content. The callback lets the host show or hide its controls.
 Reflow taps on links, form controls, or selected text keep their normal behavior.
-Native panning is disabled for paginated reflow so a swipe cannot both scroll and
-issue a second page turn. Scroll mode keeps native vertical scrolling.
+Scroll mode keeps native vertical scrolling. In paginated mode the reader uses
+one gesture at a time for each swipe.
 
 ### Page layout and transitions
 
 `ReaderPreferences.pageColumns` accepts `.single` or `.automatic`.
 Automatic uses two columns when each column can hold at least 16 em
-and 280 points of text. Narrow windows use one column. This setting applies to
-paginated reflow content, not fixed pages or PDFs.
+and 280 points of text. Narrow windows use one column. Use
+`PageColumns.fitsSpread(viewportWidth:fontSize:pageMargin:)` to check the
+same limits before you place paginated text across a fold. Include half
+the fold width in the minimum page margin. On iPhone Duo the reader keeps
+the column gap clear of a centered vertical fold.
+
+For bitmap pages, set `reader.showsSpread` to show pairs. A turn moves beyond
+both visible pages in reading order. A single cover stays on one side of a
+fold. PDF uses its own layout.
 
 `ReaderPreferences.pageTransition` accepts `.none`, `.slide`, or `.curl`.
-On iOS, macOS, and tvOS, paginated WebKit content uses temporary page snapshots
-for explicit next/previous turns, including chapter boundaries. Slide lasts
-240 ms. Curl uses Core Image's page-curl-with-shadow filter on Metal for 460 ms;
-backward turns play the incoming sheet in reverse. A completed swipe or tap
-starts the effect; the fold does not track the finger during a drag. PDF and
-bitmap page viewers retain their own presentation.
+With Slide on iOS, left-to-right paginated text follows the finger inside
+a chapter. UIKit stops at a full page. A swipe that starts at a chapter edge
+can open the next or previous chapter. Taps and chapter changes slide the old
+view away as the new page appears. Right-to-left books use the reader's
+direction-aware commands after the swipe. VoiceOver keeps explicit controls.
 
-Paginated browser movement uses explicit instant scrolling and whole-page
-offsets. Position reports and last-page measurement retain those page edges;
-only the native image surface animates the turn.
+Page Curl uses the Core Image page-curl-with-shadow filter on Metal for
+460 ms after a tap or completed swipe. Backward turns play the incoming
+sheet in reverse. Slide on macOS and tvOS uses the same snapshot surface
+for 240 ms. PDF and bitmap views keep their own presentation.
 
-Reduced Motion and continuous scrolling disable these effects. Restoring a
+Reduce Motion and continuous scrolling disable these effects. Restoring a
 position, searching, changing preferences, and resizing do not animate. A new
 turn can interrupt an animation; input received during snapshot capture and
-navigation is coalesced. Snapshots are limited to about two million pixels each
+navigation is coalesced. WebKit image snapshots are limited to about two million pixels each
 and a 750 ms wait. If the view is hidden, Metal is unavailable, or a snapshot
 fails, navigation completes without animation. Snapshots and display updates
 are released when the turn ends, the view detaches, or the session closes.

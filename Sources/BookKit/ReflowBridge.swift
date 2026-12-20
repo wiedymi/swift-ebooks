@@ -19,6 +19,7 @@ protocol ReflowBridge: AnyObject {
     func turnPage(transition: PageTransition, forward: Bool, operation: @MainActor () async throws -> Void) async throws
     func cancelPageTurn()
     func setContent(html: String, css: String, viewport: Viewport) async throws
+    func setContent(html: String, css: String, viewport: Viewport, assets: [Asset]) async throws
     func goToText(_ range: ReaderTextRange) async throws -> Double?
     func clearSelection() async throws
     func capturePosition() async throws -> Position?
@@ -37,6 +38,11 @@ protocol ReflowBridge: AnyObject {
 }
 
 extension ReflowBridge {
+    func setContent(html: String, css: String, viewport: Viewport, assets: [Asset]) async throws {
+        let expanded = try await ReflowAssets.inline(in: html, assets: assets)
+        try await setContent(html: expanded, css: css, viewport: viewport)
+    }
+
     func turnPage(transition: PageTransition, forward: Bool, operation: @MainActor () async throws -> Void) async throws { try await operation() }
     func cancelPageTurn() {}
     func setPageColumns(_ columns: PageColumns) async throws {}

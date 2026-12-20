@@ -9,7 +9,15 @@ struct ReflowBookView: View {
     let bridge: WebViewReflowBridge
     let selectionMenu: @MainActor () -> ReaderSelectionMenu?
     let allowsPageZoom: Bool
-    var body: some View { BookWebViewContainer(bridge: bridge, selectionMenu: selectionMenu, allowsPageZoom: allowsPageZoom) }
+    let pagingReader: BookReader?
+    var body: some View {
+        #if os(iOS)
+        BookWebViewContainer(bridge: bridge, selectionMenu: selectionMenu, allowsPageZoom: allowsPageZoom,
+                             pagingReader: pagingReader)
+        #else
+        BookWebViewContainer(bridge: bridge, selectionMenu: selectionMenu, allowsPageZoom: allowsPageZoom)
+        #endif
+    }
 }
 
 #if os(visionOS)

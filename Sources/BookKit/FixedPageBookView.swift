@@ -136,6 +136,7 @@ public struct FixedPageOverlayContext {
 /// `onLinkActivated` routes page links, and the overlay builder can add narration
 /// focus, reading-position UI, annotations, or any other app-owned surface.
 public struct FixedPageBookView: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     private let book: Book
     private let pageIndex: Int
     private let showsSpread: Bool
@@ -184,11 +185,20 @@ public struct FixedPageBookView: View {
             locator: book.locator(for: adapter.position(forPageIndex: primary))
         )
 
-        HStack(spacing: 0) {
-            ForEach(indices, id: \.self) { index in
-                pageView(at: index, adapter: adapter)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        GeometryReader { geometry in
+            let margin = showsSpread ? geometry.bookFoldMargin : 0
+            let single = margin > 0 && indices.count == 1
+            let rtl = book.presentation.readingProgression == .rightToLeft
+            HStack(spacing: margin * 2) {
+                if single && !rtl { Color.clear }
+                ForEach(indices, id: \.self) { index in
+                    pageView(at: index, adapter: adapter)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if single && rtl { Color.clear }
             }
+            // The adapter already supplies physical left and right page positions.
+            .environment(\.layoutDirection, .leftToRight)
         }
         .task(id: visibility) {
             onVisibilityChanged?(visibility)
@@ -251,7 +261,7 @@ public struct FixedPageBookView: View {
                         }
                     }
 
-                    overlay(context)
+                    overlay(context).environment(\.layoutDirection, layoutDirection)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }

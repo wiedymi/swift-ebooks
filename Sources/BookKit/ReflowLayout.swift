@@ -44,6 +44,7 @@ final class ReflowLayout {
 
     public func render(
         chapter: Chapter,
+        assets: [Asset] = [],
         spineIndex: Int = 0,
         baseCSS: String = "",
         viewport: Viewport,
@@ -84,7 +85,7 @@ final class ReflowLayout {
 
         try await bridge.setNetworkAccessAllowed(allowsNetwork)
         try await bridge.setPublicationLayout(chapter.page == nil ? .reflowable : .fixed)
-        try await bridge.setContent(html: renderedHTML, css: css, viewport: viewport)
+        try await bridge.setContent(html: renderedHTML, css: css, viewport: viewport, assets: assets)
         try await bridge.setReadingMode(readingMode)
         try await bridge.setTheme(theme)
         try await bridge.setTypography(typography)

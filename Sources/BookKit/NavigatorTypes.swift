@@ -7,6 +7,17 @@ public enum ReadingMode: String, Sendable, Equatable, Hashable, Codable {
 
 public enum PageColumns: String, Sendable, Equatable, Hashable, Codable {
     case single, automatic
+
+    static let minimumWidth = 280.0
+    static let minimumEms = 16.0
+
+    /// Use the same column limits as the paginated renderer when fitting a spread around a fold.
+    public func fitsSpread(viewportWidth: Double, fontSize: Double, pageMargin: Double) -> Bool {
+        guard self == .automatic, viewportWidth.isFinite, viewportWidth > 0,
+              fontSize.isFinite, fontSize > 0, pageMargin.isFinite, pageMargin >= 0 else { return false }
+        let margin = min(pageMargin, viewportWidth * 0.2)
+        return viewportWidth / 2 - 2 * margin >= max(Self.minimumWidth, fontSize * Self.minimumEms)
+    }
 }
 
 public enum PageTransition: String, Sendable, Equatable, Hashable, Codable {
