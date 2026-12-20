@@ -1,4 +1,4 @@
-#if os(iOS) || os(tvOS)
+#if canImport(WebKit) && (os(iOS) || os(tvOS))
 import SwiftUI
 import WebKit
 struct BookWebViewContainer: UIViewRepresentable {
