@@ -695,9 +695,13 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       };
 
       window.BookKitNativeSetReadingMode = mode => {
-        window.__bookkitReadingMode = mode === 'paginated' ? 'paginated' : 'scroll';
+        const next = mode === 'paginated' ? 'paginated' : 'scroll';
+        // Changing the scroll axis resets WebKit's offset. Capture it on the
+        // old axis and restore it before the new layout reports its position.
+        const position = next === window.__bookkitReadingMode ? null : computeProgression();
+        window.__bookkitReadingMode = next;
         window.BookKitNativeApplyReadingMode();
-        window.BookKitNativeMeasurePages();
+        window.BookKitNativeMeasurePages(position);
       };
 
       const visibleAnchor = () => {
@@ -766,7 +770,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         }
       };
 
-      window.BookKitNativeMeasurePages = () => {
+      window.BookKitNativeMeasurePages = (restoreProgression = null) => {
         let pageCount = 1;
         let dimension = 0;
         if (isFixedLayout()) {
@@ -795,6 +799,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           pageCount = Math.max(1, Math.ceil(h / vh));
           dimension = h;
         }
+        if (restoreProgression !== null) window.BookKitNativeGoToProgression(restoreProgression);
         const progress = [];
         for (let i = 0; i < pageCount; i++) {
           progress.push(pageCount === 1 ? 0 : i / (pageCount - 1));
@@ -824,21 +829,14 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
       window.addEventListener('scroll', reportScrolledPosition, { passive: true });
       document.addEventListener('scroll', reportScrolledPosition, { passive: true, capture: true });
 
-      window.addEventListener('resize', () => {
+      const reflowAtCurrentPosition = () => {
         const position = Math.max(lastReportedProgression, 0);
         window.BookKitNativeApplyReadingMode();
-        window.BookKitNativeMeasurePages();
-        window.BookKitNativeGoToProgression(position);
-      });
-      const reflowAfterFontsLoad = () => {
-        const position = Math.max(lastReportedProgression, 0);
-        window.BookKitNativeApplyReadingMode();
-        window.BookKitNativeMeasurePages();
-        window.BookKitNativeGoToProgression(position);
-        window.BookKitNativeReportPosition(true);
+        window.BookKitNativeMeasurePages(position);
       };
-      document.fonts?.ready.then(reflowAfterFontsLoad);
-      document.fonts?.addEventListener('loadingdone', reflowAfterFontsLoad);
+      window.addEventListener('resize', reflowAtCurrentPosition);
+      document.fonts?.ready.then(reflowAtCurrentPosition);
+      document.fonts?.addEventListener('loadingdone', reflowAtCurrentPosition);
 
       document.addEventListener('keydown', event => {
         if (event.repeat || !['Enter', ' '].includes(event.key)) return;
