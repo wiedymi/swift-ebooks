@@ -22,6 +22,9 @@ extension BookReader {
             guard !Task.isCancelled, let self else { return }
             defer { viewportTask = nil }
             do {
+                #if canImport(WebKit)
+                try await reflowBridge?.waitForInitialViewport()
+                #endif
                 let position = await renderer.currentPosition()
                 let preferences = await renderer.preferences()
                 try await renderer.renderChapter(

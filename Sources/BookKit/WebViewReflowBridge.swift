@@ -398,6 +398,27 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         try await evaluateJavaScript("window.BookKitNativeMeasurePages && window.BookKitNativeMeasurePages();")
     }
 
+    func waitForInitialViewport() async throws {
+        try await waitForDocumentReady()
+        // SwiftUI can supply the final geometry while the web process still
+        // has its initial zero-sized view. Paginating then produces 1px columns.
+        let deadline = ContinuousClock.now + .seconds(3)
+        while true {
+            try Task.checkCancellation()
+            let size = webView.bounds.size
+            if size.width.isFinite, size.height.isFinite, size.width > 1, size.height > 1 {
+                let ready = try await webView.evaluateJavaScript(
+                    "window.innerWidth > 1 && window.innerHeight > 1", in: nil, contentWorld: .defaultClient
+                )
+                if ready as? Bool == true { return }
+            }
+            guard ContinuousClock.now < deadline else {
+                throw BookError.renderingFailed("WebKit did not provide a usable page size.")
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
     private func evaluateJavaScript(_ script: String) async throws {
         try await waitForDocumentReady()
         _ = try await webView.evaluateJavaScript(script, in: nil, contentWorld: .defaultClient)
