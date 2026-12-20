@@ -3,9 +3,7 @@ import Foundation
 @MainActor
 final class ContentRenderer: Navigator {
     private struct RenderContext {
-        let viewport: Viewport
-        let theme: Theme
-        let typography: Typography
+        var viewport: Viewport
         let baseCSS: String
     }
 
@@ -141,6 +139,10 @@ final class ContentRenderer: Navigator {
         pageTurnTask?.cancel()
         layoutEventTask?.cancel()
         autosaveTask?.cancel()
+    }
+
+    func resizeViewport(_ viewport: Viewport) {
+        lastRenderContext?.viewport = viewport
     }
 
     func renderChapter(
@@ -563,12 +565,7 @@ final class ContentRenderer: Navigator {
         baseCSS: String,
         preferences: ReaderPreferences
     ) async throws {
-        lastRenderContext = RenderContext(
-            viewport: viewport,
-            theme: preferences.theme,
-            typography: preferences.typography,
-            baseCSS: baseCSS
-        )
+        lastRenderContext = RenderContext(viewport: viewport, baseCSS: baseCSS)
 
         switch mode {
         case .pdf:

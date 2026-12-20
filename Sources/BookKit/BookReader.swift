@@ -109,7 +109,6 @@ public final class BookReader: ObservableObject {
     var navigatorEventTask: Task<Void, Never>?
     var playbackEventTask: Task<Void, Never>?
     var viewportTask: Task<Void, Never>?
-    var lastViewport: Viewport?
 
     #if canImport(WebKit)
     let reflowBridge: WebViewReflowBridge?

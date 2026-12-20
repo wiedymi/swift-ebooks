@@ -169,8 +169,6 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           window.BookKitNativeClearSelection?.();
           document.body.style.margin = '0';
           document.body.style.padding = '0';
-          document.documentElement.style.setProperty('--bookkit-viewport-width', '\(viewport.width)px');
-          document.documentElement.style.setProperty('--bookkit-viewport-height', '\(viewport.height)px');
           window.BookKitNativeScrollTo(0, 0);
           if (window.BookKitNativeApplyReadingMode) window.BookKitNativeApplyReadingMode();
           if (window.BookKitNativeApplyAccessibility) window.BookKitNativeApplyAccessibility();
@@ -576,6 +574,8 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         const body = document.body;
         if (!root || !body) return;
         window.BookKitNativeApplyPageZoom();
+        root.style.setProperty('--bookkit-viewport-width', String(Math.max(window.innerWidth, 1)) + 'px');
+        root.style.setProperty('--bookkit-viewport-height', String(Math.max(window.innerHeight, 1)) + 'px');
         root.dataset.bookkitLayout = isFixedLayout() ? 'fixed' : 'reflowable';
         root.style.setProperty('box-sizing', 'border-box', 'important');
         root.style.setProperty('width', '100%', 'important');

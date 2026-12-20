@@ -11,22 +11,16 @@ extension BookReader {
         }
 
         let viewport = Viewport(width: size.width, height: size.height)
-        if let lastViewport,
-           abs(lastViewport.width - viewport.width) < 1,
-           abs(lastViewport.height - viewport.height) < 1
-        {
+        // WebKit resizes the current page in place. Replacing its document
+        // on rotation or a reading mode change would reset position and selection.
+        guard isPreparingFirstPage, viewportTask == nil else {
+            renderer.resizeViewport(viewport)
             return
         }
 
-        let previous = viewportTask
-        lastViewport = viewport
-        previous?.cancel()
         viewportTask = Task { @MainActor [weak self] in
-            // A render temporarily moves to the chapter start. Let it restore the
-            // saved location before another viewport captures that location.
-            await previous?.value
-            if previous != nil { try? await Task.sleep(for: .milliseconds(80)) }
             guard !Task.isCancelled, let self else { return }
+            defer { viewportTask = nil }
             do {
                 let position = await renderer.currentPosition()
                 let preferences = await renderer.preferences()
@@ -42,7 +36,7 @@ extension BookReader {
                 guard !Task.isCancelled else { return }
                 report(error)
             }
-            if !Task.isCancelled, isPreparingFirstPage {
+            if !Task.isCancelled {
                 isPreparingFirstPage = false
             }
         }
