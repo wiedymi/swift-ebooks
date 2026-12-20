@@ -290,7 +290,11 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
             custom.id = 'bookkit-theme-style';
             document.head.appendChild(custom);
           }
-          custom.textContent = \(Self.jsString(SanitizeContent.css(theme.customCSS, allowsNetwork: allowsNetwork)));
+          const css = \(Self.jsString(SanitizeContent.css(theme.customCSS, allowsNetwork: allowsNetwork)));
+          if (custom.textContent !== css) {
+            custom.textContent = css;
+            window.BookKitNativeApplyReadingMode?.();
+          }
         })();
         """
         try await evaluateJavaScript(js)
@@ -579,7 +583,8 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         root.style.setProperty('max-width', '100%', 'important');
         body.style.setProperty('box-sizing', 'border-box', 'important');
         body.style.setProperty('margin', '0', 'important');
-        body.style.setProperty('padding', isFixedLayout() ? '0' : '24px', 'important');
+        const padding = '24px clamp(0px, var(--bookkit-page-margin, 24px), 20vw)';
+        body.style.setProperty('padding', isFixedLayout() ? '0' : padding, 'important');
         body.style.setProperty('min-width', '0', 'important');
         body.style.setProperty('position', 'static', 'important');
         body.style.transform = 'none';
@@ -613,15 +618,18 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         } else if (isPaginated()) {
           root.style.setProperty('overflow', 'hidden', 'important');
           body.style.setProperty('overflow', 'visible', 'important');
-          body.style.columnGap = '48px';
           body.style.columnFill = 'auto';
           const viewport = Math.max(window.innerWidth || 1, 1);
-          const fontSize = parseFloat(getComputedStyle(body).fontSize) || 20;
+          const style = getComputedStyle(body);
+          const fontSize = parseFloat(style.fontSize) || 20;
+          // A column and its gap must span exactly one column's share of the viewport.
+          const gap = 2 * (parseFloat(style.paddingLeft) || 0);
+          body.style.columnGap = String(gap) + 'px';
           const minimumColumn = Math.max(280, fontSize * 16);
           const requested = window.__bookkitPageColumns || 'single';
-          const columns = requested !== 'single' && viewport >= minimumColumn * 2 + 96 ? 2 : 1;
+          const columns = requested !== 'single' && viewport >= (minimumColumn + gap) * 2 ? 2 : 1;
           body.style.columnCount = String(columns);
-          body.style.columnWidth = `${Math.max((viewport - 48 - (columns - 1) * 48) / columns, 1)}px`;
+          body.style.columnWidth = `${Math.max(viewport / columns - gap, 1)}px`;
           body.style.height = `${Math.max(window.innerHeight || 1, 1)}px`;
           body.style.width = `${Math.max(window.innerWidth || 1, 1)}px`;
           body.style.maxWidth = 'none';

@@ -17,7 +17,7 @@ extension ReaderSelectionMenu {
                     identifier: UIAction.Identifier(action.id)) { _ in action.handler(selectionMenu.selection) }
             })
         if builder.menu(for: .standardEdit) != nil {
-            builder.insertSibling(menu, afterMenu: .standardEdit)
+            builder.insertSibling(menu, beforeMenu: .standardEdit)
         } else {
             builder.insertChild(menu, atStartOfMenu: .root)
         }

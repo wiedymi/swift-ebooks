@@ -154,6 +154,10 @@ try await reader.setAccessibility(
 `setPreferences` applies all reading preferences in one operation. Preference
 changes use the same shared state owner for visual books and audiobooks.
 `Theme.customCSS` updates the open chapter and is removed when the theme changes.
+For reflowable text, set the side margins with a CSS length such as
+`:root { --bookkit-page-margin: 14px; }`. The default is 24 CSS pixels.
+Each margin is limited to 20% of the viewport width. The space between
+columns uses twice the side margin so page turns stay aligned.
 Exact location jumps are immediate; the navigation call does not leave a scroll
 animation in progress.
 
@@ -377,7 +381,8 @@ BookReaderView(reader: reader, pageTurnGesture: .disabled)
 ```
 
 `selectionMenuActions` adds actions to the native WebKit and PDFKit text menus
-on iOS, macOS, and visionOS. System actions remain available. Each action receives
+on iOS, macOS, and visionOS. On iOS and visionOS, these actions appear before
+the standard editing group. System actions remain available. Each action receives
 the selection captured when the menu was built, so menu dismissal cannot change
 its target. The host supplies localized titles and owns any asynchronous work.
 The existing `selectionActions` modifier remains available for optional SwiftUI
