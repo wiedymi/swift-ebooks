@@ -35,6 +35,9 @@ public final class BookReader: ObservableObject {
     /// Whether the reader can navigate forward through its history.
     @Published public internal(set) var canGoForward: Bool
 
+    /// True until the first WebKit layout and its saved position have settled or failed.
+    @Published public internal(set) var isPreparingFirstPage: Bool
+
     /// The currently measured or known page count.
     @Published public internal(set) var pageCount: Int
 
@@ -190,6 +193,7 @@ public final class BookReader: ObservableObject {
         bookmarks = []
         canGoBack = false
         canGoForward = false
+        isPreparingFirstPage = presentationEngine.requiresReflowBridge && !book.readingOrder.isEmpty
         pageCount = renderer.pageCount()
         pageMap = renderer.pageMap()
         selection = nil

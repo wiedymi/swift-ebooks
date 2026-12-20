@@ -84,6 +84,10 @@ BookReaderView(reader: reader)
 ```
 
 The view selects the engine and handles viewport, page, link, and playback callbacks.
+For WebKit books, keep the view mounted while it lays out the first page. It
+stays transparent until the initial layout and position restore finish or fail.
+The host can show a matching paper color behind it and delay page labels until
+the position is ready. Presentation errors still arrive through the reader events.
 
 ## Observable state
 
@@ -98,6 +102,7 @@ The view selects the engine and handles viewport, page, link, and playback callb
 | `accessibility` | Effective accessibility configuration |
 | `bookmarks` | Persisted bookmarks |
 | `canGoBack`, `canGoForward` | Jump-history availability |
+| `isPreparingFirstPage` | Waiting for the first WebKit layout and saved position |
 | `pageCount`, `pageMap` | Current pagination information |
 | `selection` | Current reflow or native PDF selection |
 | `decorations` | Active highlight, search, and speech marks |

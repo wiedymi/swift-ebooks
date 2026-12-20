@@ -3,8 +3,8 @@ import Foundation
 extension BookReader {
     func updateViewport(size: CGSize) {
         guard presentationEngine.requiresReflowBridge,
-              size.width > 1,
-              size.height > 1,
+              size.width.isFinite, size.width > 1,
+              size.height.isFinite, size.height > 1,
               !book.readingOrder.isEmpty
         else {
             return
@@ -18,10 +18,14 @@ extension BookReader {
             return
         }
 
+        let previous = viewportTask
         lastViewport = viewport
-        viewportTask?.cancel()
+        previous?.cancel()
         viewportTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(80))
+            // A render temporarily moves to the chapter start. Let it restore the
+            // saved location before another viewport captures that location.
+            await previous?.value
+            if previous != nil { try? await Task.sleep(for: .milliseconds(80)) }
             guard !Task.isCancelled, let self else { return }
             do {
                 let position = await renderer.currentPosition()
@@ -35,7 +39,11 @@ extension BookReader {
                 try await renderer.go(to: position)
                 await refreshState()
             } catch {
+                guard !Task.isCancelled else { return }
                 report(error)
+            }
+            if !Task.isCancelled, isPreparingFirstPage {
+                isPreparingFirstPage = false
             }
         }
     }

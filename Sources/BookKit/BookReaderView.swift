@@ -151,6 +151,9 @@ public struct BookReaderView: View {
         switch reader.presentationEngine {
         case .reflow, .xhtmlFixed:
             reflowView
+                .opacity(reader.isPreparingFirstPage ? 0 : 1)
+                .allowsHitTesting(!reader.isPreparingFirstPage)
+                .accessibilityHidden(reader.isPreparingFirstPage)
 
         case .bitmapFixed:
             fixedPageView
