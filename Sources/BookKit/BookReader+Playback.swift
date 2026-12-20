@@ -26,10 +26,24 @@ public extension BookReader {
         await refreshState()
     }
 
+    /// Applies a scrub only while its original track is still current.
+    func seek(toTimestamp timestamp: Double, ifCurrentTrack index: Int) async throws {
+        let player = try requirePlayer()
+        guard player.currentPosition().spineIndex == index else { return }
+        try await seek(toTimestamp: timestamp)
+    }
+
     /// Moves forward or backward by a number of seconds.
     func skip(by seconds: Double) async throws {
         let player = try requirePlayer()
         try await seek(toTimestamp: (player.currentPosition().timestamp ?? 0) + seconds)
+    }
+
+    /// Pauses once when the current track finishes. Seeking or skipping does not trigger a pause.
+    func setPauseAtEndOfTrack(_ enabled: Bool) throws {
+        let player = try requirePlayer()
+        player.pausesAtEndOfTrack = enabled
+        applyPlayback(player.currentSnapshot())
     }
 
     /// Changes audiobook playback speed.

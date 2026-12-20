@@ -30,32 +30,10 @@ public enum AudiobookPlaybackStatus: String, Sendable, Equatable, Hashable, Coda
     case failed
 }
 
-struct AudiobookPlaybackSnapshot: Sendable, Equatable {
-    var status: AudiobookPlaybackStatus
-    var position: Position
-    var rate: Float
-    var trackDuration: Double?
-    var totalProgression: Double
-
-    init(
-        status: AudiobookPlaybackStatus,
-        position: Position,
-        rate: Float,
-        trackDuration: Double?,
-        totalProgression: Double
-    ) {
-        self.status = status
-        self.position = position
-        self.rate = rate
-        self.trackDuration = trackDuration
-        self.totalProgression = totalProgression
-    }
-}
-
 enum AudiobookPlaybackEvent: Sendable, Equatable {
-    case ready(AudiobookPlaybackSnapshot)
-    case stateChanged(AudiobookPlaybackSnapshot)
-    case positionChanged(AudiobookPlaybackSnapshot)
+    case ready(BookReaderPlaybackState)
+    case stateChanged(BookReaderPlaybackState)
+    case positionChanged(BookReaderPlaybackState)
     case trackChanged(index: Int, title: String?)
     case ended
     case error(BookError)
@@ -64,6 +42,7 @@ enum AudiobookPlaybackEvent: Sendable, Equatable {
 @MainActor
 final class AudiobookPlayer {
     let book: Book
+    var pausesAtEndOfTrack = false
     var events: AsyncStream<AudiobookPlaybackEvent> {
         eventHub.stream()
     }
@@ -129,7 +108,7 @@ final class AudiobookPlayer {
         try await reader.restore()
         let restored = await reader.position
         position = normalized(restored)
-        try await loadTrack(at: position, shouldResumePlayback: false)
+        try await loadCurrentTrack()
         #if canImport(MediaPlayer)
         if let data = (book.assets.first(where: { $0.id == book.metadata.coverAssetID })
             ?? book.assets.first(where: { $0.mediaType.hasPrefix("image/") && ($0.id.localizedCaseInsensitiveContains("cover") || $0.href.localizedCaseInsensitiveContains("cover")) }))?.data {
@@ -158,6 +137,9 @@ final class AudiobookPlayer {
 
     func play() async throws {
         try await prepare()
+        if status == .ended || (position.progression >= 1 && timeline.nextTrack(from: position) == nil) {
+            try await seek(to: timeline.startPosition(ofTrackAt: 0))
+        }
         engine.play(rate: playbackRate)
         status = .playing
         emitStateChanged()
@@ -174,15 +156,14 @@ final class AudiobookPlayer {
         try await prepare()
         let destination = normalized(target)
         let changesTrack = destination.spineIndex != position.spineIndex
-        let wasPlaying = engine.isPlaying
+        if status == .ended { status = .paused }
         position = destination
         if changesTrack {
-            try await loadTrack(at: destination, shouldResumePlayback: wasPlaying)
+            try await loadCurrentTrack()
         } else {
             engine.seek(to: destination.timestamp ?? 0)
         }
-        try await reader.go(to: destination)
-        lastPersistedTimestamp = destination.timestamp
+        try await persistCurrentPosition()
         emitPositionChanged()
     }
 
@@ -220,7 +201,7 @@ final class AudiobookPlayer {
         emitStateChanged()
     }
 
-    func currentSnapshot() -> AudiobookPlaybackSnapshot {
+    func currentSnapshot() -> BookReaderPlaybackState {
         snapshot()
     }
 
@@ -293,7 +274,9 @@ final class AudiobookPlayer {
                 return .commandFailed
             }
             Task { @MainActor [weak self] in
-                try? await self?.seek(toTimestamp: time)
+                guard let self, time.isFinite else { return }
+                let start = self.timeline.startPosition(ofTrackAt: self.position.spineIndex)
+                try? await self.seek(toTimestamp: (start.timestamp ?? 0) + time)
             }
             return .success
         }
@@ -348,17 +331,26 @@ final class AudiobookPlayer {
             status = isPlaying ? .playing : (isPrepared ? .paused : .idle)
             emitStateChanged()
         case .ended:
+            if pausesAtEndOfTrack {
+                pausesAtEndOfTrack = false
+                status = .paused
+            }
             if let next = timeline.nextTrack(from: position) {
-                let shouldPlay = status == .playing
                 position = next
                 do {
-                    try await loadTrack(at: next, shouldResumePlayback: shouldPlay)
-                    try await reader.go(to: next)
+                    try await loadCurrentTrack()
+                    emitStateChanged()
+                    try await persistCurrentPosition()
+                } catch is CancellationError {
+                    return
                 } catch {
                     report(error)
                 }
             } else {
                 status = .ended
+                if timeline.duration(ofTrackAt: position.spineIndex) > 0 {
+                    position = normalized(Position(spineIndex: position.spineIndex, progression: 1))
+                }
                 try? await persistCurrentPosition()
                 eventHub.yield(.ended)
                 emitStateChanged()
@@ -368,19 +360,23 @@ final class AudiobookPlayer {
         }
     }
 
-    private func loadTrack(at target: Position, shouldResumePlayback: Bool) async throws {
-        let index = target.spineIndex
+    private func loadCurrentTrack() async throws {
+        let index = position.spineIndex
         let url = try await resourceStore.url(forTrackAt: index)
+        try Task.checkCancellation()
+        guard index == position.spineIndex else { throw CancellationError() }
         let chapter = book.readingOrder[index]
         try await engine.load(
             url: url,
             clipBegin: chapter.audio?.clipBegin ?? 0,
             clipEnd: chapter.audio?.clipEnd
         )
-        engine.seek(to: target.timestamp ?? chapter.audio?.clipBegin ?? 0)
-        if shouldResumePlayback {
+        try Task.checkCancellation()
+        guard index == position.spineIndex else { throw CancellationError() }
+        engine.seek(to: position.timestamp ?? chapter.audio?.clipBegin ?? 0)
+        // An interruption or timer may have paused playback while the asset loaded.
+        if status == .playing {
             engine.play(rate: playbackRate)
-            status = .playing
         }
         eventHub.yield(.trackChanged(index: index, title: chapter.title))
         updateNowPlaying(snapshot())
@@ -396,13 +392,14 @@ final class AudiobookPlayer {
         return timeline.position(trackIndex: index, timestamp: timestamp)
     }
 
-    private func snapshot() -> AudiobookPlaybackSnapshot {
-        AudiobookPlaybackSnapshot(
+    private func snapshot() -> BookReaderPlaybackState {
+        BookReaderPlaybackState(
             status: status,
             position: position,
             rate: playbackRate,
             trackDuration: timeline.duration(ofTrackAt: position.spineIndex),
-            totalProgression: timeline.globalProgression(for: position)
+            totalProgression: timeline.globalProgression(for: position),
+            pausesAtEndOfTrack: pausesAtEndOfTrack
         )
     }
 
@@ -412,8 +409,9 @@ final class AudiobookPlayer {
     }
 
     private func persistCurrentPosition() async throws {
-        try await reader.go(to: position)
-        lastPersistedTimestamp = position.timestamp
+        let saved = position
+        try await reader.go(to: saved)
+        lastPersistedTimestamp = saved.timestamp
     }
 
     private func emitStateChanged() {
@@ -435,7 +433,7 @@ final class AudiobookPlayer {
         emitStateChanged()
     }
 
-    private func updateNowPlaying(_ snapshot: AudiobookPlaybackSnapshot) {
+    private func updateNowPlaying(_ snapshot: BookReaderPlaybackState) {
         #if canImport(MediaPlayer)
         let clipBegin = book.readingOrder.indices.contains(snapshot.position.spineIndex)
             ? book.readingOrder[snapshot.position.spineIndex].audio?.clipBegin ?? 0

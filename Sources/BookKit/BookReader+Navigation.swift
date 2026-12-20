@@ -30,7 +30,7 @@ public extension BookReader {
         if let player {
             try await player.seek(to: position)
         }
-        try await renderer.go(to: position)
+        try await renderer.go(to: player?.currentPosition() ?? position)
         await refreshState()
     }
 

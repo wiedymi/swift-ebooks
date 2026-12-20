@@ -20,28 +20,23 @@ public struct BookReaderPlaybackState: Sendable, Equatable {
     /// Normalized progress through the complete audiobook.
     public var totalProgression: Double
 
+    /// Whether playback will pause once at the next natural track boundary.
+    public var pausesAtEndOfTrack: Bool
+
     public init(
         status: AudiobookPlaybackStatus,
         position: Position,
         rate: Float,
         trackDuration: Double?,
-        totalProgression: Double
+        totalProgression: Double,
+        pausesAtEndOfTrack: Bool = false
     ) {
         self.status = status
         self.position = position
         self.rate = rate
         self.trackDuration = trackDuration
         self.totalProgression = totalProgression
-    }
-
-    init(_ snapshot: AudiobookPlaybackSnapshot) {
-        self.init(
-            status: snapshot.status,
-            position: snapshot.position,
-            rate: snapshot.rate,
-            trackDuration: snapshot.trackDuration,
-            totalProgression: snapshot.totalProgression
-        )
+        self.pausesAtEndOfTrack = pausesAtEndOfTrack
     }
 }
 

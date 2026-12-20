@@ -197,11 +197,10 @@ extension BookReader {
         }
     }
 
-    func applyPlayback(_ snapshot: AudiobookPlaybackSnapshot) {
-        let playback = BookReaderPlaybackState(snapshot)
+    func applyPlayback(_ playback: BookReaderPlaybackState) {
         self.playback = playback
-        position = snapshot.position
-        locator = book.locator(for: snapshot.position)
+        position = playback.position
+        locator = book.locator(for: playback.position)
         eventHub.yield(.playbackChanged(playback))
         eventHub.yield(.locatorChanged(locator))
     }

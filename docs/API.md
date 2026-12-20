@@ -194,11 +194,22 @@ try await reader.pause()
 try await reader.seek(toTimestamp: 90)
 try await reader.skip(by: -15)
 try reader.setPlaybackRate(1.25)
+try reader.setPauseAtEndOfTrack(true)
 ```
 
 `BookReaderPlaybackState` contains status, current position, rate, track duration,
-and duration-weighted total progression. Remote commands and Now Playing are
-activated by configuration and removed by:
+duration-weighted total progression, and `pausesAtEndOfTrack`. Set this option to
+pause once at the next natural track end. The next track is ready at its start.
+Seeking or skipping keeps the option active. Pass `false` to cancel it. The last
+track ends the book. Play then starts the book again unless you moved elsewhere.
+
+Timestamps in `seek(toTimestamp:)` are absolute within the audio file. The Lock
+Screen shows elapsed time from the start of the current chapter. To ignore a drag
+that finishes after a track change, pass the starting track index to
+`seek(toTimestamp:ifCurrentTrack:)`.
+
+Configuration enables remote commands and Now Playing. To remove them, call
+`shutdown()`.
 
 ```swift
 await reader.shutdown()
