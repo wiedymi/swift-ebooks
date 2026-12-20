@@ -133,10 +133,19 @@ final class AudiobookPlayer {
         #if canImport(MediaPlayer)
         if let data = (book.assets.first(where: { $0.id == book.metadata.coverAssetID })
             ?? book.assets.first(where: { $0.mediaType.hasPrefix("image/") && ($0.id.localizedCaseInsensitiveContains("cover") || $0.href.localizedCaseInsensitiveContains("cover")) }))?.data {
+            // MediaPlayer requests artwork on its own queue, independently of the player.
             #if canImport(UIKit)
-            if let image = UIImage(data: data) { artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image } }
+            if let image = UIImage(data: data) {
+                artwork = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
+            }
             #elseif canImport(AppKit)
-            if let image = NSImage(data: data) { artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image } }
+            if let image = NSImage(data: data),
+               let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let size = image.size
+                artwork = MPMediaItemArtwork(boundsSize: size) { @Sendable _ in
+                    NSImage(cgImage: pixels, size: size)
+                }
+            }
             #endif
         }
         #endif
@@ -260,31 +269,31 @@ final class AudiobookPlayer {
             return .success
         }
         addTarget(to: center.skipForwardCommand) { [weak self] event in
-            guard let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
+            guard let interval = (event as? MPSkipIntervalCommandEvent)?.interval else { return .commandFailed }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 try? await self.seek(
-                    toTimestamp: (self.currentPosition().timestamp ?? 0) + event.interval
+                    toTimestamp: (self.currentPosition().timestamp ?? 0) + interval
                 )
             }
             return .success
         }
         addTarget(to: center.skipBackwardCommand) { [weak self] event in
-            guard let event = event as? MPSkipIntervalCommandEvent else { return .commandFailed }
+            guard let interval = (event as? MPSkipIntervalCommandEvent)?.interval else { return .commandFailed }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 try? await self.seek(
-                    toTimestamp: (self.currentPosition().timestamp ?? 0) - event.interval
+                    toTimestamp: (self.currentPosition().timestamp ?? 0) - interval
                 )
             }
             return .success
         }
         addTarget(to: center.changePlaybackPositionCommand) { [weak self] event in
-            guard let event = event as? MPChangePlaybackPositionCommandEvent else {
+            guard let time = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else {
                 return .commandFailed
             }
             Task { @MainActor [weak self] in
-                try? await self?.seek(toTimestamp: event.positionTime)
+                try? await self?.seek(toTimestamp: time)
             }
             return .success
         }
@@ -458,7 +467,7 @@ final class AudiobookPlayer {
     #if canImport(MediaPlayer)
     private func addTarget(
         to command: MPRemoteCommand,
-        handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
+        handler: @escaping @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
     ) {
         let token = command.addTarget(handler: handler)
         remoteCommandTargets.append((command, token))
