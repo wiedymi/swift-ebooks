@@ -450,7 +450,11 @@ struct EPUBParser: BookParser {
             return html
         }
 
-        var output = html
+        // HTML treats a self-closing XHTML anchor as an open tag. Close it
+        // before WebKit can apply its link styles to the rest of the chapter.
+        var output = html.replacingOccurrences(
+            of: #"<a(\s[^<>]*)/>"#, with: "<a$1></a>", options: [.regularExpression, .caseInsensitive]
+        )
         let matches = regex.matches(in: output, options: [], range: NSRange(output.startIndex..<output.endIndex, in: output))
         for match in matches.reversed() {
             guard let fullRange = Range(match.range(at: 0), in: output),
