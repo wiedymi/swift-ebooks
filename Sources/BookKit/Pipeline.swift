@@ -131,7 +131,7 @@ enum ResolveStyles {
           line-height: var(--bookkit-line-height);
           letter-spacing: var(--bookkit-letter-spacing);
         }
-        a { color: var(--bookkit-link); }
+        a[href] { color: var(--bookkit-link); }
         ::selection {
           background-color: var(--bookkit-selection-bg) !important;
           color: var(--bookkit-selection-fg) !important;

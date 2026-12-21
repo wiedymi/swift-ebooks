@@ -36,7 +36,14 @@ final class PageTurnWebView: UIView {
         if reader != nil { scroll.panGestureRecognizer.addTarget(self, action: #selector(pagePan)) }
         scroll.isPagingEnabled = reader != nil
         scroll.alwaysBounceHorizontal = reader != nil
-        scroll.bounces = reader != nil
+        scroll.alwaysBounceVertical = false
+        // Keep edge swipes available on single-page chapters.
+        if #available(iOS 17.4, *) {
+            scroll.bouncesHorizontally = reader != nil
+            scroll.bouncesVertically = false
+        } else {
+            scroll.bounces = reader != nil
+        }
         scroll.showsHorizontalScrollIndicator = false
         scroll.isScrollEnabled = reader != nil || bridge.readingMode == .scroll
     }

@@ -362,10 +362,7 @@ final class ContentRenderer: Navigator {
                     baseCSS: context.baseCSS,
                     preferences: restoredPreferences
                 )
-                try await reflowLayout?.goToProgression(restoredPosition.progression)
-                if let anchor = restoredPosition.fragment {
-                    try await reflowLayout?.goToAnchor(anchor)
-                }
+                try await reflowLayout?.go(to: restoredPosition)
             } else {
                 currentChapterIndex = restoredPosition.spineIndex
                 try await reader.go(to: restoredPosition)
@@ -615,7 +612,8 @@ final class ContentRenderer: Navigator {
             currentChapterIndex = chapterIndex
             let chapter = book.readingOrder[chapterIndex]
 
-            try await reader.go(to: Position(spineIndex: chapterIndex, progression: 0))
+            // The opening page is only a layout step. Save the destination once
+            // navigation has resolved the requested position in this chapter.
             try await layout.render(
                 chapter: chapter,
                 assets: book.assets,
@@ -633,7 +631,7 @@ final class ContentRenderer: Navigator {
             try await applyDecorationsForCurrentChapter()
 
             if let layoutPosition = layout.position() {
-                try await reader.go(to: layoutPosition)
+                await reader.sync(to: layoutPosition)
             }
 
             eventHub.yield(.readingModeChanged(effectiveMode))
@@ -715,14 +713,7 @@ final class ContentRenderer: Navigator {
                 timestamp: position.timestamp,
                 textRange: position.textRange
             ))
-            if let range = position.textRange {
-                guard try await layout.goToText(range) != nil else {
-                    throw BookError.navigationFailed("The text location could not be found")
-                }
-            } else {
-                try await layout.goToProgression(position.progression)
-                if let anchor = position.fragment { try await layout.goToAnchor(anchor) }
-            }
+            try await layout.go(to: position)
             if var layoutPosition = layout.position() {
                 layoutPosition.textRange = position.textRange
                 await reader.sync(to: layoutPosition)

@@ -128,12 +128,25 @@ final class ReflowLayout {
         lastPosition = position
     }
 
+    func go(to position: Position) async throws {
+        if let range = position.textRange {
+            guard try await goToText(range) != nil else {
+                throw BookError.navigationFailed("The text location could not be found")
+            }
+            return
+        }
+        try await goToProgression(position.progression)
+        // A saved page can carry the ID of an enclosing chapter. Only a
+        // fragment destination without a page offset needs to jump to that ID.
+        if position.progression == 0, let anchor = position.fragment {
+            try await goToAnchor(anchor)
+        }
+    }
+
     public func goToProgression(_ value: Double) async throws {
         let progression = min(max(value, 0), 1)
         try await bridge.goToProgression(progression)
-        var position = lastPosition ?? Position(spineIndex: currentSpineIndex, progression: 0)
-        position.progression = progression
-        lastPosition = position
+        lastPosition = Position(spineIndex: currentSpineIndex, progression: progression)
     }
 
     public func setPageColumns(_ columns: PageColumns) async throws {

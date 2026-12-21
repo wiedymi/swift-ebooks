@@ -768,7 +768,12 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         const y = Math.max(1, Math.min(24, (window.innerHeight || 2) - 1));
         for (const element of document.elementsFromPoint(x, y)) {
           const anchored = element && element.closest ? element.closest('[id]') : null;
-          if (anchored && anchored.id && anchored.id !== 'bookkit-position-announcer') return anchored.id;
+          if (!anchored?.id || anchored.id === 'bookkit-position-announcer') continue;
+          // A chapter wrapper can span many columns. Only report a fragment
+          // when navigating to its start would keep this page in view.
+          const rect = document.getElementById(anchored.id)?.getBoundingClientRect();
+          if (rect && rect.left >= 0 && rect.left < pageWidth() &&
+              rect.top >= 0 && rect.top < window.innerHeight) return anchored.id;
         }
         return null;
       };
@@ -951,7 +956,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
           return;
         }
 
-        const target = event.target && event.target.closest ? event.target.closest('a') : null;
+        const target = event.target?.closest?.('a[href]');
         if (!target) {
           if (window.getSelection()?.isCollapsed === false) return;
           if (event.target?.closest?.('button, input, textarea, select, [contenteditable="true"]')) return;
