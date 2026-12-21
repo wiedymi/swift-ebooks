@@ -635,6 +635,7 @@ final class WebViewReflowBridge: NSObject, ReflowBridge, WKScriptMessageHandler,
         root.style.setProperty('--bookkit-viewport-width', String(Math.max(window.innerWidth, 1)) + 'px');
         root.style.setProperty('--bookkit-viewport-height', String(Math.max(window.innerHeight, 1)) + 'px');
         root.dataset.bookkitLayout = isFixedLayout() ? 'fixed' : 'reflowable';
+        root.style.setProperty('overscroll-behavior-y', isPaginated() ? 'none' : 'auto', 'important');
         root.style.setProperty('box-sizing', 'border-box', 'important');
         root.style.setProperty('width', '100%', 'important');
         root.style.setProperty('min-width', '0', 'important');

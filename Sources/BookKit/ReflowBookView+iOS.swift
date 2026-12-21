@@ -37,13 +37,10 @@ final class PageTurnWebView: UIView {
         scroll.isPagingEnabled = reader != nil
         scroll.alwaysBounceHorizontal = reader != nil
         scroll.alwaysBounceVertical = false
-        // Keep edge swipes available on single-page chapters.
-        if #available(iOS 17.4, *) {
-            scroll.bouncesHorizontally = reader != nil
-            scroll.bouncesVertically = false
-        } else {
-            scroll.bounces = reader != nil
-        }
+        // WebKit reapplies the overall bounce setting when the document changes.
+        // Keep horizontal edge swipes available on single-page chapters.
+        scroll.bounces = reader != nil
+        if #available(iOS 17.4, *) { scroll.bouncesVertically = false }
         scroll.showsHorizontalScrollIndicator = false
         scroll.isScrollEnabled = reader != nil || bridge.readingMode == .scroll
     }
