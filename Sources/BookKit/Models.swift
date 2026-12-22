@@ -190,6 +190,8 @@ public struct Asset: Sendable, Equatable {
     public var href: String
     public var mediaType: String
     public var data: Data?
+    // Only the standalone parser may provide a file. Never resolve an untrusted chapter href as a local path.
+    var audioFileURL: URL?
 
     public init(id: String, href: String, mediaType: String, data: Data? = nil) {
         self.id = id

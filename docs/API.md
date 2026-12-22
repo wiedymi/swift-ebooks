@@ -195,6 +195,13 @@ view must call `saveState()` before backgrounding and `shutdown()` when closing.
 
 ## Audiobook playback
 
+For a standalone audio file that your app owns, use `OpenOptions(usesFileBackedAudio: true)`.
+Keep the original file readable and unchanged until the reader shuts down.
+BookKit maps it for inspection and plays it from the same URL. The audio asset
+has no embedded data. Default options still embed the audio, so a temporary
+import URL can go away after opening. Packaged audio uses one temporary file
+per referenced resource in each session.
+
 When `reader.playback` is non-`nil`, the same reader also provides:
 
 ```swift

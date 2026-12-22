@@ -67,9 +67,12 @@ PDF, bitmap, and audio sessions do not create Base64 copies of their assets.
 indices and a radius of at most eight pages. Fixed-page link bounds use source
 pixels with a top-left origin; the view converts them to fitted coordinates.
 
-Each `AudioResourceStore` owns a separate temporary folder. Cleanup removes only
-that session's files. The same book in two sessions can therefore use more disk
-space. Call `BookReader.shutdown()` when a session ends.
+Each `AudioResourceStore` writes an embedded audio resource at most once per
+session, even if many chapters point to it. With `usesFileBackedAudio`, the
+standalone parser passes the app-owned local file to AVFoundation for inspection
+and playback. Only a trusted source URL can select this path. Chapter links
+cannot open local files. `BookReader.shutdown()` removes only the temporary
+files that belong to its session.
 
 ## DjVu
 

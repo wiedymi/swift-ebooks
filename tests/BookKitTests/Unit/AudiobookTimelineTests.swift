@@ -77,6 +77,25 @@ final class AudiobookTimelineTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: secondURL.path))
     }
 
+    func testEmbeddedChaptersShareOneTemporaryFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var book = makeBook()
+        let audio = Asset(id: "audio", href: "one.mp3", mediaType: "audio/mpeg", data: AudioTestFixture.silentMP3)
+        book.assets = [audio]
+        book.readingOrder = (0..<256).map { index in
+            Chapter(id: "\(index)", href: "one.mp3#t=\(index)", title: nil, content: "",
+                    resourceID: audio.id, mediaType: audio.mediaType, audio: AudioPresentation(duration: 1))
+        }
+        let store = AudioResourceStore(book: book, options: OpenOptions(tempDirectory: directory))
+        var urls = Set<URL>()
+        for index in book.readingOrder.indices {
+            urls.insert(try await store.url(forTrackAt: index))
+        }
+        XCTAssertEqual(urls.count, 1)
+        try await store.removeAll()
+    }
+
     private func makeBook() -> Book {
         Book(
             id: "audio",

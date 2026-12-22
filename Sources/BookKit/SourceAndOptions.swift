@@ -20,6 +20,8 @@ public struct SandboxFileAccessPolicy: FileAccessPolicy, Sendable {
 
 public struct OpenOptions: Sendable {
     public var allowsNetwork: Bool
+    /// Use only for stable, app-owned audio files that remain readable until the session ends.
+    public var usesFileBackedAudio: Bool
     public var tempDirectory: URL?
     public var fileAccess: any FileAccessPolicy
     public var maxSourceBytes: Int
@@ -29,6 +31,7 @@ public struct OpenOptions: Sendable {
 
     public init(
         allowsNetwork: Bool = false,
+        usesFileBackedAudio: Bool = false,
         tempDirectory: URL? = nil,
         fileAccess: any FileAccessPolicy = SandboxFileAccessPolicy(),
         maxSourceBytes: Int = 512 * 1024 * 1024,
@@ -37,6 +40,7 @@ public struct OpenOptions: Sendable {
         maxArchiveEntries: Int = 10_000
     ) {
         self.allowsNetwork = allowsNetwork
+        self.usesFileBackedAudio = usesFileBackedAudio
         self.tempDirectory = tempDirectory
         self.fileAccess = fileAccess
         self.maxSourceBytes = max(maxSourceBytes, 1)
@@ -68,6 +72,12 @@ public enum BookSource: Sendable {
         }
     }
 
+    func audioFileURL(options: OpenOptions) -> URL? {
+        guard options.usesFileBackedAudio, case .url(let url) = self, url.isFileURL,
+              BookFormat(fileExtension: url.pathExtension) == .audiobook else { return nil }
+        return url
+    }
+
     func loadData(options: OpenOptions) async throws -> Data {
         let data: Data
         switch self {
@@ -85,7 +95,16 @@ public enum BookSource: Sendable {
             }
 
             data = try options.fileAccess.withReadAccess(to: url) { scopedURL in
-                try BoundedDataReader.file(scopedURL, limit: options.maxSourceBytes)
+                if audioFileURL(options: options) != nil {
+                    // A mapping avoids retaining a second, heap-backed copy while probing the file.
+                    let info = try scopedURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                    guard info.isRegularFile == true, let size = info.fileSize, size > 0,
+                          size <= options.maxSourceBytes else {
+                        throw BookError.io("Invalid audio file or source exceeds configured size limit")
+                    }
+                    return try Data(contentsOf: scopedURL, options: .alwaysMapped)
+                }
+                return try BoundedDataReader.file(scopedURL, limit: options.maxSourceBytes)
             }
         }
         guard data.count <= options.maxSourceBytes else {

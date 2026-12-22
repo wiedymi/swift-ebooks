@@ -215,6 +215,33 @@ final class AudiobookParserTests: XCTestCase {
         }
     }
 
+    func testOwnedAudioReusesFileAcrossSeeksAndKeepsItAfterShutdown() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("book.mp3")
+        let sample = AudioTestFixture.silentMP3
+        try sample.write(to: url)
+        let options = OpenOptions(usesFileBackedAudio: true, tempDirectory: directory, maxSourceBytes: sample.count)
+        let book = try await Book.open(from: url, options: options)
+        XCTAssertNil(book.assets.first?.data)
+        XCTAssertEqual(book.id, DeterministicIdentifier.make(namespace: "audiobook", data: sample))
+        let store = AudioResourceStore(book: book, options: options)
+        for _ in 0..<10_000 {
+            let source = try await store.url(forTrackAt: 0)
+            XCTAssertEqual(source, url)
+        }
+        try await store.removeAll()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["book.mp3"])
+        XCTAssertEqual(try Data(contentsOf: url), sample)
+        var smaller = options
+        smaller.maxSourceBytes = sample.count - 1
+        do {
+            _ = try await Book.open(from: url, options: smaller)
+            XCTFail("Expected size limit to reject the audio file")
+        } catch BookError.io { }
+    }
+
     func testStandaloneMP3IsInspectedByAVFoundation() async throws {
         let mp3 = AudioTestFixture.silentMP3
         let book = try await AudiobookParser().parse(

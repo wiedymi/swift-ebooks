@@ -17,12 +17,14 @@ struct AudioAssetInspection: Sendable {
 enum AudioAssetInspector {
     static func inspect(
         data: Data,
+        fileURL: URL? = nil,
         fileName: String,
         tempDirectory: URL?
     ) async throws -> AudioAssetInspection {
         try AudioProtectionProbe.validate(data, resource: fileName)
         #if canImport(AVFoundation)
-        return try await inspectWithAVFoundation(
+        if let fileURL { return try await inspectWithAVFoundation(url: fileURL) }
+        return try await inspectTemporaryFile(
             data: data,
             fileName: fileName,
             tempDirectory: tempDirectory
@@ -37,7 +39,7 @@ enum AudioAssetInspector {
 import AVFoundation
 
 private extension AudioAssetInspector {
-    static func inspectWithAVFoundation(
+    static func inspectTemporaryFile(
         data: Data,
         fileName: String,
         tempDirectory: URL?
@@ -51,6 +53,10 @@ private extension AudioAssetInspector {
         try data.write(to: url, options: .atomic)
         defer { try? FileManager.default.removeItem(at: url) }
 
+        return try await inspectWithAVFoundation(url: url)
+    }
+
+    static func inspectWithAVFoundation(url: URL) async throws -> AudioAssetInspection {
         let asset = AVURLAsset(url: url)
         #if !os(visionOS)
         let protected = try await asset.load(.hasProtectedContent)
@@ -59,7 +65,7 @@ private extension AudioAssetInspector {
                 ContentProtection(
                     kind: .audioDRM,
                     scheme: "AVFoundation protected content",
-                    resource: fileName
+                    resource: url.lastPathComponent
                 )
             )
         }

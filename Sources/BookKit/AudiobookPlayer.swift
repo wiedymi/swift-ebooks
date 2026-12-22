@@ -326,7 +326,8 @@ final class AudiobookPlayer {
                 try? await reader.go(to: position)
                 lastPersistedTimestamp = timestamp
             }
-            emitPositionChanged()
+            // The system advances Now Playing from its elapsed time and rate. Refresh it on seeks and state changes.
+            eventHub.yield(.positionChanged(snapshot()))
         case let .playingChanged(isPlaying):
             status = isPlaying ? .playing : (isPrepared ? .paused : .idle)
             emitStateChanged()

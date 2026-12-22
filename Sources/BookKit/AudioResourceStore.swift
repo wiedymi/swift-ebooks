@@ -4,7 +4,7 @@ actor AudioResourceStore {
     private let book: Book
     private let allowsNetwork: Bool
     private let directory: URL
-    private var materializedURLs: [String: URL] = [:]
+    private var materializedURLs: [Int: URL] = [:]
 
     public init(book: Book, options: OpenOptions = OpenOptions()) {
         self.book = book
@@ -20,36 +20,31 @@ actor AudioResourceStore {
             throw BookError.navigationFailed("Audiobook track index is out of bounds")
         }
         let chapter = book.readingOrder[index]
-        if let cached = materializedURLs[chapter.id] {
-            return cached
-        }
-
-        let asset = chapter.resourceID.flatMap { id in
-            book.assets.first(where: { $0.id == id })
-        } ?? book.assets.first(where: { $0.href == chapter.href })
-        if let payload = asset?.data {
-            try AudioProtectionProbe.validate(
-                payload,
-                resource: asset?.href ?? chapter.href
-            )
-            try FileManager.default.createDirectory(
-                at: directory,
-                withIntermediateDirectories: true
-            )
-            let pathExtension = Self.pathExtension(
-                href: asset?.href ?? chapter.href,
-                mediaType: asset?.mediaType ?? chapter.mediaType
-            )
-            let url = directory
-                .appendingPathComponent("track-\(index + 1)")
-                .appendingPathExtension(pathExtension)
-            if !FileManager.default.fileExists(atPath: url.path) {
-                try payload.write(to: url, options: .atomic)
+        let assetIndex = chapter.resourceID.flatMap { id in
+            book.assets.firstIndex(where: { $0.id == id })
+        } ?? book.assets.firstIndex(where: { $0.href == chapter.href })
+        if let assetIndex {
+            let asset = book.assets[assetIndex]
+            if let file = asset.audioFileURL { return file }
+            if let cached = materializedURLs[assetIndex] { return cached }
+            if let payload = asset.data {
+                return try materialize(payload, asset: asset, at: assetIndex)
             }
-            materializedURLs[chapter.id] = url
-            return url
         }
+        return try remoteURL(for: chapter, index: index)
+    }
 
+    private func materialize(_ payload: Data, asset: Asset, at index: Int) throws -> URL {
+        try AudioProtectionProbe.validate(payload, resource: asset.href)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let ext = Self.pathExtension(href: asset.href, mediaType: asset.mediaType)
+        let url = directory.appendingPathComponent("track-\(index + 1)").appendingPathExtension(ext)
+        try payload.write(to: url, options: .atomic)
+        materializedURLs[index] = url
+        return url
+    }
+
+    private func remoteURL(for chapter: Chapter, index: Int) throws -> URL {
         guard let url = URL(string: chapter.href), let scheme = url.scheme?.lowercased() else {
             throw BookError.missingAsset("No payload or absolute URL for audio track \(index + 1)")
         }

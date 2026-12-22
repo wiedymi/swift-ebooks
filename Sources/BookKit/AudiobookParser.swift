@@ -277,8 +277,10 @@ struct AudiobookParser: BookParser {
         }
         let mediaType = inferredMediaType(from: fileName)
         let tags = ID3Metadata.parse(data)
+        let fileURL = source.audioFileURL(options: options)
         let inspection = try await AudioAssetInspector.inspect(
             data: data,
+            fileURL: fileURL,
             fileName: fileName,
             tempDirectory: options.tempDirectory
         )
@@ -289,12 +291,13 @@ struct AudiobookParser: BookParser {
         } else {
             href = fileName
         }
-        let asset = Asset(
+        var asset = Asset(
             id: "audio-track-1",
             href: href,
             mediaType: mediaType,
-            data: data
+            data: fileURL == nil ? data : nil
         )
+        asset.audioFileURL = fileURL
         let chapters: [Chapter]
         if inspection.chapters.isEmpty {
             chapters = [
