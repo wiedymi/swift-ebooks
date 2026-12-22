@@ -17,8 +17,10 @@ enum DeterministicIdentifier {
             consume(byte)
         }
         consume(0)
-        for byte in data {
-            consume(byte)
+        data.withUnsafeBytes { bytes in
+            for byte in bytes {
+                consume(byte)
+            }
         }
 
         return String(
